@@ -5,6 +5,8 @@ const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
 
+let isWhatsappReady = false;
+
 const session = require('express-session');   // <-- ADD THIS
 const app = express();
 app.use(express.json());
@@ -27,7 +29,7 @@ const USERS_FILE = '../users.json';
 // Simple function to load users.json
 function loadUsers() {
     if (!fs.existsSync(USERS_FILE)) {
-        return [];   // No users file → no users
+        return [];   // No users file â†’ no users
     }
     try {
         const data = fs.readFileSync(USERS_FILE);
@@ -116,23 +118,26 @@ async function startWhatsapp() {
     sock.ev.on("creds.update", saveCreds);
 
     // QR update
-    sock.ev.on("connection.update", async (update) => {
-        const { qr, connection } = update;
+sock.ev.on("connection.update", async (update) => {
+    const { qr, connection } = update;
 
-        if (qr) {
-            latestQR = qr;
-            console.log("QR Updated → Open http://localhost:3000/qr");
-        }
+    if (qr) {
+        latestQR = qr;
+        console.log("QR Updated â†’ Open /qr");
+    }
 
-        if (connection === "open") {
-            console.log("✔ WhatsApp Connected");
-        }
+    if (connection === "open") {
+        isWhatsappReady = true;
+        console.log("âœ” WhatsApp Connected");
+    }
 
-        if (connection === "close") {
-            console.log("❌ Connection closed. Restarting...");
-            startWhatsapp();
-        }
-    });
+    if (connection === "close") {
+        isWhatsappReady = false;
+        console.log("âŒ Connection closed. Restarting...");
+        startWhatsapp();
+    }
+});
+
 }
 
 startWhatsapp();
@@ -222,10 +227,47 @@ app.post("/api/send-bulk", async (req, res) => {
         failed
     });
 });
-// ------------------------------
+// -------------------------------
+// SEND API TEXT
+//--------------------------------
+app.get("/send-text", async (req, res) => {
+    try {
+        const number = req.query.number;
+        const message = req.query.message;
+
+        await sock.sendMessage(number + "@s.whatsapp.net", { text: message });
+
+        res.send("Message sent!");
+    } catch (e) {
+        res.send("Error: " + e.message);
+    }
+});
+
+app.get("/health", (req, res) => {
+    res.json({
+        ok: true,
+        server: "awake"
+    });
+});
+
+app.get("/whatsapp-status", (req, res) => {
+    res.json({
+        ready: isWhatsappReady
+    });
+});
+
 // START SERVER
 // ------------------------------
 app.listen(3000, () => {
-    console.log("SERVER RUNNING → http://localhost:3000");
-    console.log("Scan QR → http://localhost:3000/qr");
+    console.log("SERVER RUNNING â†’ http://localhost:3000");
+    console.log("Scan QR â†’ http://localhost:3000/qr");
 });
+
+// -------------------------------------------------------
+// ðŸ”¥ ADD ANTI-SLEEP CODE AFTER app.listen()
+// -------------------------------------------------------
+
+setInterval(() => {
+    fetch("https://whatsapp-render-gn2h.onrender.com/health")
+        .catch(() => {});
+}, 8 * 60 * 1000); // ping every 8 minutes
